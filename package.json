@@ -1,0 +1,28 @@
+{
+  "name": "srt-to-speech",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "os": [
+    "win32"
+  ],
+  "cpu": [
+    "x64"
+  ],
+  "scripts": {
+    "tauri": "tauri",
+    "ui": "node scripts/ui.mjs",
+    "check": "tsc --noEmit && node --check frontend/renderer.js",
+    "test": "npm run check && node --test frontend/tests/*.test.js"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2",
+    "@fontsource-variable/inter": "^5",
+    "@fontsource/ibm-plex-mono": "^5"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2",
+    "esbuild": "^0.27.0",
+    "typescript": "^5.9.3"
+  }
+}

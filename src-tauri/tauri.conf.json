@@ -1,0 +1,30 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "srt-to-speech",
+  "version": "1.0.0",
+  "identifier": "srt-to-speech",
+  "build": {
+    "frontendDist": "../build/test/.work/ui",
+    "beforeBuildCommand": "npm run ui",
+    "beforeDevCommand": "npm run ui"
+  },
+  "app": {
+    "windows": [{
+      "label": "main", "title": "srt-to-speech",
+      "width": 1180, "height": 780, "minWidth": 900, "minHeight": 650,
+      "backgroundColor": "#08090a", "dragDropEnabled": false
+    }],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; media-src blob:; connect-src ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": ["icons/icon.ico"],
+    "windows": {
+      "webviewInstallMode": { "type": "downloadBootstrapper" },
+      "nsis": { "installMode": "currentUser", "compression": "zlib" }
+    }
+  }
+}
