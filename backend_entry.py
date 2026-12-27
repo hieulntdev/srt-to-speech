@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import importlib
+import json
 import os
 from pathlib import Path
 import sys
@@ -66,6 +67,7 @@ def _run_worker(arguments: list[str]) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument("--extract-preview", action="store_true")
+    parser.add_argument("--list-presets", action="store_true")
     parser.add_argument("--archive", type=Path)
     parser.add_argument("--filename")
     parser.add_argument("--preview-dir", type=Path)
@@ -74,6 +76,11 @@ def main(argv: list[str] | None = None) -> int:
         if os.environ.get("SRT_TO_SPEECH_MANAGED_WORKER") == "1":
             from srt_to_speech.windows_job import watch_parent
             watch_parent()
+        if known.list_presets:
+            from srt_to_speech.tts.vieneu_engine import preset_catalog
+
+            print(json.dumps(preset_catalog(), ensure_ascii=False))
+            return 0
         if known.extract_preview:
             if not known.archive or not known.filename or not known.preview_dir:
                 raise ValueError("preview extraction arguments are incomplete")

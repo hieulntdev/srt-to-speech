@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from io import BytesIO
+from importlib.metadata import distribution
+import json
 from pathlib import Path
 import tempfile
 from typing import Any
@@ -41,6 +43,26 @@ def _initialization_message(exc: Exception) -> str:
             "~/.cache/huggingface so the run can proceed offline."
         )
     return message
+
+
+def preset_catalog() -> list[dict[str, str]]:
+    """Read the SDK's offline registry without loading the inference engine.
+
+    VieNeu 3.3.0 loads this same asset in _load_v3_voices after loading weights.
+    The live model remains authoritative when a job selects a preset.
+    """
+    path = distribution("vieneu").locate_file("vieneu/assets/voices_v3_turbo.json")
+    presets = json.loads(path.read_text(encoding="utf-8"))["presets"]
+    if not isinstance(presets, dict) or not presets:
+        raise TTSEngineError("VieNeu-TTS v3 Turbo has no available preset voices.")
+    catalog = []
+    for voice_id, data in presets.items():
+        if not voice_id.strip() or data.get("speaker_emb") is None:
+            raise TTSEngineError("Invalid VieNeu-TTS v3 Turbo voice registry.")
+        description = data.get("description")
+        label = f"{voice_id} — {description}" if description else voice_id
+        catalog.append({"id": voice_id, "label": label})
+    return catalog
 
 
 class TTSEngine:
@@ -103,6 +125,16 @@ class TTSEngine:
         if plan.threads:
             options["threads"] = plan.threads
         return Vieneu(**options)
+
+    def preset_voice(self, voice_id: str) -> dict[str, Any]:
+        if self._model is None:
+            raise TTSEngineError("TTS initialization failed: model is not loaded")
+        if not voice_id or not any(key == voice_id for _, key in self._model.list_preset_voices()):
+            raise TTSEngineError(f"Unavailable VieNeu preset: {voice_id!r}. Select a voice again.")
+        voice = self._model.get_preset_voice(voice_id)
+        if not isinstance(voice, dict) or voice.get("speaker_emb") is None:
+            raise TTSEngineError(f"Invalid VieNeu preset: {voice_id!r}")
+        return voice
 
     def clone_voice(self, reference_audio: Path) -> dict[str, Any]:
         """Normalize and enroll the voice once for reuse by every subtitle."""

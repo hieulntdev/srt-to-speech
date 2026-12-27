@@ -136,7 +136,8 @@ the repository root. Verify generated contents before deleting, especially
 when a directory or filename could contain user data.
 
 ```text
-/build/
+/build/llvm-test/
+/build/preset-ui-*/
 /build/deps/{python,python.zip,vieneu,melotts,melo.zip,nltk_data,installer.nsi}
 /build/{test,release}/.work/{ui,cargo,tauri.json}
 /build/release/.work/{resources,bundle.json,installer-nonsolid.nsi}
@@ -195,10 +196,26 @@ restore both engines with setup, and clear stale release output before building.
 Use the locked release profile, stage the required runtime resources and build
 the NSIS installer. Exclude debug artifacts, test data, test scripts and
 development resources. After validation, remove intermediates and retain the
-new EXE, its runtime directories and installer. Only a separate Clean Source
-request includes these deliverables in cleanup.
+new EXE, its runtime directories and installer. Apply the final directory
+cleanup in section 14. Only a separate Clean Source request includes these
+deliverables in cleanup.
 
 ## 14. Build Directory Structure
+
+For both Clean Source and Release Build, finish with exactly three direct
+subdirectories under `build/` as listed below. Keep these directories even
+when empty and create any that are missing. Remove every other direct
+subdirectory and its generated contents, including hidden directories,
+`llvm-test/` and all `preset-ui-*/` profiles. This rule applies to future
+directory names as well. Verify each target under section 9 before removal.
+If a target contains user data or its origin is uncertain, preserve it and
+report the exception. Verify and report the final list of direct subdirectories.
+
+The three directory names are protected. For Clean Source, remove confirmed
+generated contents inside them under sections 9 and 10. For Release Build,
+retain the shared dependencies, existing test output and new release
+deliverables. Apply this cleanup once after validation when both tasks are
+requested together, retaining the new release deliverables.
 
 ```text
 build/

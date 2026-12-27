@@ -3,10 +3,10 @@
 mod job;
 mod preferences;
 use job::{Action, Job, Project};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     fs,
     io::{BufRead, BufReader, Read},
     path::{Path, PathBuf},
@@ -25,7 +25,8 @@ struct Session {
     output: PathBuf,
     active: Option<Active>,
     closing: bool,
-    owned: HashSet<PathBuf>,
+    owned: HashMap<PathBuf, Option<String>>,
+    presets: Vec<Preset>,
     cache: PathBuf,
     previews: HashSet<String>,
     archived: HashSet<String>,
@@ -48,6 +49,40 @@ struct Host {
 struct Subtitle {
     path: PathBuf,
     content: String,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+struct Preset {
+    id: String,
+    label: String,
+}
+
+#[tauri::command]
+async fn list_presets(app: AppHandle, host: State<'_, Host>) -> Result<Vec<Preset>, String> {
+    let cached = host.session.lock().unwrap().presets.clone();
+    if !cached.is_empty() {
+        return Ok(cached);
+    }
+    let mut command = job::worker(&app, "vieneu")?;
+    let output = tauri::async_runtime::spawn_blocking(move || {
+        command
+            .arg("--list-presets")
+            .stdin(std::process::Stdio::null())
+            .env_remove("SRT_TO_SPEECH_MANAGED_WORKER")
+            .output()
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())?;
+    if !output.status.success() {
+        return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
+    }
+    let presets: Vec<Preset> = serde_json::from_slice(&output.stdout).map_err(|e| e.to_string())?;
+    if presets.is_empty() || presets.iter().any(|p| p.id.trim().is_empty()) {
+        return Err("No valid VieNeu preset voices found.".into());
+    }
+    host.session.lock().unwrap().presets = presets.clone();
+    Ok(presets)
 }
 
 #[tauri::command]
@@ -210,21 +245,26 @@ async fn run_job(
     }
     if session.subtitle != job.subtitle_path
         || session.output != job.output_path
-        || session.voice != job.voice_path
+        || (job.preset_id.is_none() && session.voice != job.voice_path)
     {
         return Err("Select the input files and output folder first.".into());
+    }
+    if let Some(id) = &job.preset_id {
+        if !session.presets.iter().any(|p| &p.id == id) {
+            return Err("VieNeu preset unavailable. Select a voice again.".into());
+        }
     }
     let project = job.project()?;
     let mut command = job.command(&app, action, &project)?;
     let cache = &project.state_directory;
-    let owned = session.owned.contains(cache);
+    let owned = session.owned.contains_key(cache);
     let fresh = action == Action::Start && !job.retry;
-    if !fresh && !owned {
+    if !fresh && session.owned.get(cache) != Some(&job.preset_id) {
         return Err("No current build for this configuration.".into());
     }
     job::prepare_cache(cache, owned, fresh)?;
     if fresh {
-        session.owned.insert(cache.clone());
+        session.owned.insert(cache.clone(), job.preset_id);
         session.previews.clear();
         session.archived.clear();
         session.cache = cache.join("audio_cache");
@@ -258,7 +298,7 @@ fn stop(host: &Host, shutdown: bool) -> bool {
         return false;
     }
     if shutdown {
-        for path in &session.owned {
+        for path in session.owned.keys() {
             if path.exists() {
                 if let Err(error) = fs::remove_dir_all(path) {
                     eprintln!("Cannot clean retry directory: {error}");
@@ -337,6 +377,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             open_srt,
             open_voice,
+            list_presets,
             select_output,
             run_job,
             cancel,

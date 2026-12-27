@@ -51,6 +51,17 @@
   --row-h: 40px;
   --shadow: 0 2px 32px rgba(0,0,0,.25);
 }
+:root[data-theme="graphite"] {
+  --canvas: #18191b;
+  --panel: #232427;
+  --frame: #25262a;
+  --wash: #2c2d31;
+  --hover: #35363b;
+  --muted: #a5a9b1;
+  --faint: #858992;
+  --rule: #383a40;
+  --edge: #45474e;
+}
 :root[data-theme="light"] {
   color-scheme: light;
   --canvas: #f5f6f7;
@@ -157,6 +168,7 @@ select { width: 100%; appearance: none; padding-right: 26px; }
 .action-buttons { grid-column: 4 / -1; grid-row: 2; justify-content: end; }
 .model-settings { display: contents; }
 .model-settings .control-group { grid-row: 2; }
+#voice-selection { text-overflow: ellipsis; }
 .model-note { grid-column: 1 / -1; font-size: var(--figure); }
 .btn-create, .page-btn.active { background: var(--action); border-color: var(--action); color: var(--ink); }
 .btn-create:hover:enabled, .page-btn.active:hover:enabled { background: var(--action-hover); }

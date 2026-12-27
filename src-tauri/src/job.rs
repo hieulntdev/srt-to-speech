@@ -32,6 +32,8 @@ impl Action {
 pub struct Job {
     pub subtitle_path: PathBuf,
     pub voice_path: PathBuf,
+    #[serde(default)]
+    pub preset_id: Option<String>,
     pub output_path: PathBuf,
     tts_model: String,
     melo_language: String,
@@ -82,10 +84,19 @@ impl Job {
         check_path(&self.output_path, None)?;
         let suffix = match self.tts_model.as_str() {
             "vieneu" => {
-                check_path(&self.voice_path, Some("mp3"))?;
+                if let Some(id) = &self.preset_id {
+                    if id.trim().is_empty() {
+                        return Err("Select a valid VieNeu preset voice.".into());
+                    }
+                } else {
+                    check_path(&self.voice_path, Some("mp3"))?;
+                }
                 ".retry".to_string()
             }
             "melotts" => {
+                if self.preset_id.is_some() {
+                    return Err("VieNeu presets require VieNeu-TTS v3 Turbo.".into());
+                }
                 let valid = match self.melo_language.as_str() {
                     "EN" => matches!(
                         self.melo_speaker.as_str(),
@@ -158,11 +169,11 @@ impl Job {
             cmd.arg("--subtitle").arg(&self.subtitle_path);
         }
         if synth {
-            cmd.arg("--voice").arg(if model == "melotts" {
-                Path::new("")
-            } else {
-                &self.voice_path
-            });
+            if let Some(id) = &self.preset_id {
+                cmd.arg(format!("--preset-id={id}"));
+            } else if model == "vieneu" {
+                cmd.arg("--voice").arg(&self.voice_path);
+            }
             cmd.args(["--tts-model", model]);
             if model == "melotts" {
                 cmd.args([
@@ -288,6 +299,7 @@ mod tests {
         let mut job = Job {
             subtitle_path: subtitle,
             voice_path: voice,
+            preset_id: None,
             output_path: root.path().into(),
             tts_model: "vieneu".into(),
             melo_language: "EN".into(),
@@ -303,7 +315,15 @@ mod tests {
             project.state_directory,
             root.path().join("Phụ đề.01.zsp.retry")
         );
+        job.voice_path.clear();
+        assert!(job.project().is_err());
+        job.preset_id = Some("Giọng".into());
+        assert!(job.project().is_ok());
+        job.preset_id = Some("".into());
+        assert!(job.project().is_err());
         job.tts_model = "melotts".into();
+        assert!(job.project().is_err());
+        job.preset_id = None;
         assert_eq!(
             job.project().unwrap().state_directory,
             root.path().join("Phụ đề.01.zsp.melotts.EN.EN-US.retry")

@@ -97,7 +97,7 @@ function createElement(tag) {
   return element;
 }
 
-function boot(initialStorage = {}) {
+function boot(initialStorage = {}, listPresets = async () => [{ id: 'voice-1', label: 'Giọng 1' }]) {
   const registry = new Map();
   const calls = { retrySegment: [], startSynthesis: [], previewAudio: [], saveProject: [], validateContent: [] };
   const played = [];
@@ -118,12 +118,16 @@ function boot(initialStorage = {}) {
   const threads = document.querySelector('#threads-select');
   threads.options = THREAD_VALUES.map((value) => ({ value }));
   threads.value = '4';
+  const custom = createElement('option');
+  custom.textContent = 'Custom Voice (Cloning)';
+  document.querySelector('#voice-selection').append(custom);
   document.querySelector('#validate-checkbox').checked = false;
   document.querySelector('#status-filter').value = 'all';
   document.querySelector('#page-size-select').value = 'auto';
   document.querySelector('#goto-page-input').value = '1';
 
   const desktopAPI = {
+    listPresets,
     openSrt: async () => ({ path: 'C:/Temp/sample.srt', content: SRT }),
     openVoice: async () => 'C:/Temp/voice.mp3',
     selectOutput: async () => 'C:/Temp/out',
@@ -221,18 +225,24 @@ function asrResultEvent(index, position, contentStatus, similarity = 0.4) {
 }
 
 test('theme bootstrap applies the saved preference before the renderer loads', () => {
-  const document = { documentElement: createElement('html') };
-  const localStorage = { getItem: (key) => key === 'srtts:theme' ? 'dark' : null };
-
-  vm.runInNewContext(THEME_INIT_SOURCE, { document, localStorage });
-
-  assert.equal(document.documentElement.dataset.theme, 'dark');
+  for (const theme of ['dark', 'graphite', 'light']) {
+    const document = { documentElement: createElement('html') };
+    const localStorage = { getItem: (key) => key === 'srtts:theme' ? theme : null };
+    vm.runInNewContext(THEME_INIT_SOURCE, { document, localStorage });
+    assert.equal(document.documentElement.dataset.theme, theme);
+  }
 });
 
 test('theme defaults to dark and persists each explicit toggle', () => {
   const app = boot();
 
   assert.equal(app.document.documentElement.dataset.theme, 'dark');
+  assert.equal(app.api.elements.themeToggle.getAttribute('aria-label'), 'Switch to graphite mode');
+  assert.equal(app.api.elements.themeToggle.getAttribute('title'), 'Switch to graphite mode');
+
+  app.api.elements.themeToggle.dispatch('click');
+  assert.equal(app.document.documentElement.dataset.theme, 'graphite');
+  assert.equal(app.api.localStorage.getItem('srtts:theme'), 'graphite');
   assert.equal(app.api.elements.themeToggle.getAttribute('aria-label'), 'Switch to light mode');
   assert.equal(app.api.elements.themeToggle.getAttribute('title'), 'Switch to light mode');
   assert.match(app.api.elements.themeToggle.innerHTML, /<circle/);
@@ -243,6 +253,16 @@ test('theme defaults to dark and persists each explicit toggle', () => {
   assert.equal(app.api.elements.themeToggle.getAttribute('aria-label'), 'Switch to dark mode');
   assert.match(app.api.elements.themeToggle.innerHTML, /width="16" height="16" fill="none"/);
   assert.match(app.api.elements.themeToggle.innerHTML, /stroke-width="1\.8"/);
+
+  app.api.elements.themeToggle.dispatch('click');
+  assert.equal(app.document.documentElement.dataset.theme, 'dark');
+  assert.equal(app.api.localStorage.getItem('srtts:theme'), 'dark');
+});
+
+test('theme restores a saved graphite preference', () => {
+  const app = boot({ 'srtts:theme': 'graphite' });
+  assert.equal(app.document.documentElement.dataset.theme, 'graphite');
+  assert.equal(app.api.elements.themeToggle.getAttribute('aria-label'), 'Switch to light mode');
 });
 
 test('theme restores a saved light preference', () => {
@@ -256,7 +276,7 @@ test('theme restores a saved dark preference', () => {
   const app = boot({ 'srtts:theme': 'dark' });
 
   assert.equal(app.document.documentElement.dataset.theme, 'dark');
-  assert.equal(app.api.elements.themeToggle.getAttribute('aria-label'), 'Switch to light mode');
+  assert.equal(app.api.elements.themeToggle.getAttribute('aria-label'), 'Switch to graphite mode');
   assert.match(app.api.elements.themeToggle.innerHTML, /<circle/);
 });
 
@@ -645,6 +665,67 @@ test('the TTS model selector defaults to VieNeu and exposes exactly two models',
   assert.deepEqual(options.map((option) => option[3].trim()),
     ['VieNeu-TTS v3 Turbo', 'MeloTTS']);
   assert.match(options[0][2], /selected/);
+});
+
+test('VieNeu presets preserve SDK order, bypass the sample and restore it on switching back', async () => {
+  let loads = 0;
+  const app = boot({}, async () => {
+    loads++;
+    return [{ id: 'b', label: 'Giọng B' }, { id: 'a', label: 'Giọng A' }];
+  });
+  const { elements, state } = app.api;
+  await app.loadSrt();
+  elements.outputInput.dispatch('click');
+  await app.flush();
+  assert.equal(elements.voiceSelectionGroup.hidden, false);
+  assert.deepEqual(elements.voiceSelection.children.map(o => o.value), ['', 'b', 'a']);
+  assert.equal(elements.createButton.disabled, true);
+  elements.voiceSelection.value = 'b';
+  elements.voiceSelection.dispatch('change');
+  assert.equal(elements.voiceInput.disabled, true);
+  assert.equal(elements.createButton.disabled, false);
+  await app.api.runSynthesis();
+  assert.equal(app.calls.startSynthesis[0].presetId, 'b');
+  assert.equal(app.calls.startSynthesis[0].voicePath, '');
+  assert.equal(elements.voiceSelection.disabled, true);
+  app.emit({ type: 'process_exit', code: 0 });
+  elements.voiceSelection.value = '';
+  elements.voiceSelection.dispatch('change');
+  elements.voiceInput.dispatch('click');
+  await app.flush();
+  elements.voiceSelection.value = 'a';
+  elements.voiceSelection.dispatch('change');
+  elements.ttsModelSelect.value = 'melotts';
+  elements.ttsModelSelect.dispatch('change');
+  assert.equal(elements.voiceSelectionGroup.hidden, true);
+  elements.ttsModelSelect.value = 'vieneu';
+  elements.ttsModelSelect.dispatch('change');
+  assert.equal(elements.voiceSelection.value, 'a');
+  assert.equal(loads, 1);
+  elements.voiceSelection.value = '';
+  elements.voiceSelection.dispatch('change');
+  assert.equal(elements.voiceInput.disabled, false);
+  assert.equal(elements.voicePath.textContent, state.voicePath);
+  assert.equal(state.voicePath, 'C:/Temp/voice.mp3');
+});
+
+test('saved presets require a matching ID and failed discovery still allows cloning', async () => {
+  const key = 'srtts:vieneu-preset';
+  const restored = boot({ [key]: 'voice-1' });
+  assert.equal(restored.api.elements.voiceSelection.disabled, true);
+  await restored.flush();
+  assert.equal(restored.api.elements.voiceSelection.value, 'voice-1');
+  assert.equal(restored.api.elements.voiceInput.disabled, true);
+  const missing = boot({ [key]: 'removed' });
+  await missing.loadSrt();
+  missing.api.elements.outputInput.dispatch('click');
+  await missing.flush();
+  assert.equal(missing.api.elements.createButton.disabled, true);
+  assert.ok(missing.logs().some(line => line.includes('removed')));
+  const failed = boot({}, async () => { throw new Error('Registry missing'); });
+  await failed.flush();
+  assert.equal(failed.api.elements.voiceInput.disabled, false);
+  assert.ok(failed.logs().some(line => line.includes('Registry missing')));
 });
 
 test('a synthesis job snapshots the selected model, language, and speaker', async () => {

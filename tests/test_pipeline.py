@@ -14,7 +14,10 @@ from unittest import mock
 
 from backend_entry import _extract_preview
 from srt_to_speech.srt_parser import SubtitleParseError, parse_srt
-from srt_to_speech.pipeline import GenerationFailed, application_dir, format_elapsed, package_build, run, validate_build
+from srt_to_speech.pipeline import (
+    GenerationFailed, application_dir, format_elapsed, package_build, regenerate_segment, run, validate_build,
+)
+from srt_to_speech.tts.vieneu_engine import TTSEngine, TTSEngineError
 from srt_to_speech.zsp import validate_zsp
 
 
@@ -112,6 +115,37 @@ class DesktopBackendTests(unittest.TestCase):
 
 
 class PipelineTests(unittest.TestCase):
+    def test_preset_is_resolved_once_per_job_and_shared_by_retries(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "text_sample.srt").write_text(
+                "1\n00:00:00,000 --> 00:00:01,000\none\n\n"
+                "2\n00:00:01,000 --> 00:00:02,000\ntwo", encoding="utf-8"
+            )
+            model = mock.Mock()
+            model.list_preset_voices.return_value = [("Label", "id")]
+            voice = {"speaker_emb": object(), "codes": object()}
+            model.get_preset_voice.return_value = voice
+            engine = TTSEngine()
+            engine._create_model = mock.Mock(return_value=model)
+            engine.synthesize = mock.Mock(side_effect=[RuntimeError("retry"), pcm_wav(), pcm_wav()])
+            options = dict(state_dir=root / "retry", preset_id="id",
+                           asr_engine=ExactTranscriptASREngine({1: "one", 2: "two"}))
+            run(root, engine, max_workers=2, **options)
+            model.get_preset_voice.assert_called_once_with("id")
+            engine._create_model.assert_called_once()
+            self.assertEqual(engine.synthesize.call_count, 3)
+            for call in engine.synthesize.call_args_list:
+                self.assertIs(call.args[1], voice)
+            regenerate_segment(root, engine, position=1, **options)
+            self.assertIs(engine.synthesize.call_args.args[1], voice)
+            model.encode_reference.assert_not_called()
+            self.assertEqual(model.get_preset_voice.call_count, 2)
+            self.assertEqual(model.close.call_count, 2)
+            with self.assertRaises(TTSEngineError):
+                run(root, engine, preset_id="Label", validate_content=False)
+            self.assertEqual(model.get_preset_voice.call_count, 2)
+
     def test_format_elapsed(self) -> None:
         self.assertEqual(format_elapsed(0), "00:00:00")
         self.assertEqual(format_elapsed(65.4), "00:01:05")

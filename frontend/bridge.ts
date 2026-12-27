@@ -5,6 +5,7 @@ type Job = {
   subtitlePath: string;
   outputPath: string;
   voicePath: string;
+  presetId?: string;
   ttsModel: 'vieneu' | 'melotts';
   meloLanguage: string;
   meloSpeaker: string;
@@ -26,6 +27,7 @@ const listeners = new Set<Callback>();
 const desktopAPI = {
   openSrt: () => call<{ path: string; content: string } | null>('open_srt'),
   openVoice: () => call<string | null>('open_voice'),
+  listPresets: () => call<{ id: string; label: string }[]>('list_presets'),
   selectOutput: () => call<string | null>('select_output'),
   startSynthesis: (job: Job & { workers: number; retry: boolean }) =>
     call<Project>('run_job', { action: 'start', job }),

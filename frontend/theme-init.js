@@ -11,5 +11,7 @@
     // A disabled/unavailable storage backend must not prevent first paint.
   }
 
-  document.documentElement.dataset.theme = savedTheme === 'light' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = ['light', 'graphite'].includes(savedTheme)
+    ? savedTheme
+    : 'dark';
 })();

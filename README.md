@@ -1,4 +1,4 @@
-# srt-to-speech 1.0.0
+# srt-to-speech 1.1.0
 
 Ứng dụng Tauri v2 trên Windows x64 tạo audio theo từng cue SRT, cho phép nghe
 thử, retry, kiểm tra với PhoWhisper và lưu dự án ZSP. **Windows 11 x64** là
@@ -41,7 +41,7 @@ và `build/deps/melotts/Scripts/python.exe`.
 
 ## Runtime và dữ liệu
 
-- VieNeu v3 Turbo clone giọng từ MP3 tham chiếu 3–8 giây. Mặc định CPU
+- VieNeu v3 Turbo hỗ trợ giọng có sẵn và clone giọng từ MP3 tham chiếu 3–8 giây. Mặc định CPU
   dùng ONNX int8. Các biến `SRT_TO_SPEECH_TTS_BACKEND`, `SRT_TO_SPEECH_TTS_DEVICE`,
   `SRT_TO_SPEECH_TTS_PRECISION` và `SRT_TO_SPEECH_TTS_THREADS` điều khiển backend.
 - MeloTTS dùng speaker dựng sẵn cho EN, ES, FR, ZH, JP, KR. Thiết bị
@@ -53,7 +53,8 @@ và `build/deps/melotts/Scripts/python.exe`.
   MeloTTS dùng thêm UniDic, từ điển Hàn và NLTK. Lần đầu có thể tải nhiều GB.
 - Activity Log hiển thị tiến độ, kết quả và lỗi trong phiên làm việc.
   Cache retry nằm cạnh output và được dọn khi thoát. Lưu ZSP trước khi đóng.
-- WebView2 lưu theme, số luồng, model và tỷ lệ chia bảng trong localStorage.
+- WebView2 lưu giao diện (Dark, Graphite hoặc Light), giọng VieNeu, số luồng,
+  model và tỷ lệ chia bảng trong localStorage.
   Lần đầu mở, ứng dụng đọc bản sao của dữ liệu cũ trong `%APPDATA%\srt-to-speech`
   và ưu tiên tùy chọn đã có. Giao diện mặc định tối cho người dùng mới.
   Nếu đã có thư mục retry từ phiên trước, lần tạo mới giữ lại bản sao
@@ -62,7 +63,9 @@ và `build/deps/melotts/Scripts/python.exe`.
 ## Usage
 
 1. Chọn file phụ đề `.srt`.
-2. Chọn **TTS Model**. VieNeu cần MP3 tham chiếu; MeloTTS cần Language/Speaker.
+2. Chọn **TTS Model**. Với VieNeu, chọn giọng có sẵn trong **Voice Selection**
+   hoặc chọn **Custom Voice (Cloning)** và cung cấp MP3 mẫu. Với MeloTTS,
+   chọn Language và Speaker.
 3. Chọn thư mục output và số **Processing Threads** (mặc định 4).
 4. Bấm **Create Audio** và theo dõi progress/Activity Log.
 5. Dùng **Play** để nghe WAV đã tạo ngay từ retry cache.
@@ -92,11 +95,11 @@ phiên bản cùng dung lượng EXE. Hai loại build dùng chung `build/deps/`
 Thư mục `.work/` bên trong từng loại chứa frontend, Cargo và tài nguyên tạm.
 Script dọn `.work/` sau khi build thành công.
 
-| Đầu ra với version 1.0.0 | Đường dẫn |
+| Đầu ra với version 1.1.0 | Đường dẫn |
 | --- | --- |
-| Test Build dùng runtime của dự án | `build/test/SrtToSpeech-test-1.0.0.exe` |
-| Release Build | `build/release/SrtToSpeech-release-1.0.0.exe` |
-| Bộ cài NSIS x64 theo người dùng | `build/release/srt-to-speech_1.0.0_x64-setup.exe` |
+| Test Build dùng runtime của dự án | `build/test/SrtToSpeech-test-1.1.0.exe` |
+| Release Build | `build/release/SrtToSpeech-release-1.1.0.exe` |
+| Bộ cài NSIS x64 theo người dùng | `build/release/srt-to-speech_1.1.0_x64-setup.exe` |
 
 Release kiểm tra import trong hai runtime độc lập và đóng gói bằng NSIS.
 Khi chạy EXE trực tiếp, giữ `backend/`, `runtime/`, `tools/` và `nltk_data/`
@@ -137,4 +140,4 @@ Các contract cần giữ khi phát triển:
 - Router TTS nằm trong `srt_to_speech/tts/__init__.py`; engine được import lazily để
   VieNeu không cần PyTorch/MeloTTS và MeloTTS không ảnh hưởng runtime VieNeu.
 
-Phiên bản ứng dụng hiện tại: **1.0.0**.
+Phiên bản ứng dụng hiện tại: **1.1.0**.

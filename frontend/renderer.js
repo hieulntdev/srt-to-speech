@@ -2,11 +2,16 @@ const PLAY_ICON_SVG = '<svg aria-hidden="true" viewBox="0 0 24 24" width="10" he
 const RETRY_ICON_SVG = '<svg aria-hidden="true" viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v4h-4"/></svg>';
 const MOON_SVG = '<svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z"/></svg>';
 const SUN_SVG = '<svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
+const GRAPHITE_SVG = '<svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path fill="currentColor" stroke="none" d="M12 3a9 9 0 0 0 0 18z"/></svg>';
 const THEME_KEY = 'srtts:theme';
-const LIGHT_THEME = 'light';
-const DARK_THEME = 'dark';
+const THEMES = new Map([
+  ['dark', { next: 'graphite', icon: GRAPHITE_SVG }],
+  ['graphite', { next: 'light', icon: SUN_SVG }],
+  ['light', { next: 'dark', icon: MOON_SVG }]
+]);
 const THREADS_KEY = 'srtts:threads';
 const TTS_MODEL_KEY = 'srtts:tts-model';
+const PRESET_KEY = 'srtts:vieneu-preset';
 const PANEL_WIDTH_KEY = 'srtts:table-panel-width';
 const MIN_PANEL_WIDTH = 320;
 const PANEL_RESIZE_STEP = 24;
@@ -37,6 +42,7 @@ const TIMING_BADGE_LABEL = {
 const FILTER_LABEL = { all: 'All', success: 'Success', fail: 'Fail' };
 
 const state = {
+  presetId: '', presets: [], loadingPresets: false,
   cues: [], currentPage: 1, pageSize: DEFAULT_PAGE_SIZE, subtitlePath: '', voicePath: '',
   outputPath: '', busy: false, failures: [], canRetry: false, cancelRequested: false,
   player: null, filter: 'all', retryingCueId: null, packaging: false, validating: false, startTime: null, elapsedTimer: null,
@@ -75,6 +81,9 @@ const elements = {
   clearLogButton: document.querySelector('#clear-log-button'),
   threadsSelect: document.querySelector('#threads-select'),
   ttsModelSelect: document.querySelector('#tts-model-select'),
+  voiceSelectionGroup: document.querySelector('#voice-selection-group'),
+  voiceSelectionLabel: document.querySelector('label[for="voice-selection"]'),
+  voiceSelection: document.querySelector('#voice-selection'),
   meloLanguageGroup: document.querySelector('#melo-language-group'),
   meloLanguageSelect: document.querySelector('#melo-language-select'),
   meloSpeakerGroup: document.querySelector('#melo-speaker-group'),
@@ -203,22 +212,85 @@ function isLocked() {
   return state.busy || state.retryingCueId !== null || state.packaging || state.validating;
 }
 
+function currentPreset() {
+  return elements.ttsModelSelect.value === DEFAULT_TTS_MODEL ? state.presetId : '';
+}
+
 function currentTtsConfig() {
   return {
+    presetId: currentPreset() || undefined,
+    voicePath: currentPreset() ? '' : state.voicePath,
     ttsModel: elements.ttsModelSelect.value || DEFAULT_TTS_MODEL,
     meloLanguage: elements.meloLanguageSelect.value || 'EN',
     meloSpeaker: elements.meloSpeakerSelect.value || 'EN-US'
   };
 }
 
-function updateMeloSettings() {
+async function loadPresets() {
+  state.loadingPresets = true;
+  const select = elements.voiceSelection;
+  select.replaceChildren(select.firstElementChild);
+  const saved = state.presetId;
+  elements.voiceSelectionLabel.textContent = 'Voice Selection · Loading…';
+  const pending = document.createElement('option');
+  pending.disabled = true;
+  pending.value = saved;
+  pending.textContent = 'Loading voices…';
+  if (saved) {
+    select.append(pending);
+    select.value = saved;
+  }
+  select.disabled = true;
+  try {
+    const presets = await window.desktopAPI.listPresets();
+    if (!presets.length) throw new Error('No preset voices available.');
+    for (const { id, label } of presets) {
+      const option = document.createElement('option');
+      option.value = id;
+      option.textContent = label;
+      select.append(option);
+    }
+    state.presets = presets;
+    elements.voiceSelectionLabel.textContent = 'Voice Selection';
+    if (saved && !presets.some(({ id }) => id === saved)) {
+      pending.textContent = 'Voice unavailable — select again';
+      appendLog(`Saved voice “${saved}” is unavailable. Select a voice again.`, 'error');
+    } else {
+      pending.remove();
+    }
+  } catch (error) {
+    elements.voiceSelectionLabel.textContent = 'Voice Selection · Presets unavailable';
+    pending.textContent = 'Unable to load presets';
+    if (!saved) select.append(pending);
+    appendLog(`Unable to load VieNeu presets: ${error.message}`, 'error');
+  } finally {
+    state.loadingPresets = false;
+    select.value = state.presetId;
+    updateVoiceProfile();
+    refreshControls();
+  }
+}
+
+function updateModelSettings() {
   const isMelo = elements.ttsModelSelect.value === MELOTTS_MODEL;
+  elements.voiceSelectionGroup.hidden = isMelo;
+  if (!isMelo && !state.presets.length && !state.loadingPresets) {
+    loadPresets();
+  }
   elements.meloLanguageGroup.hidden = !isMelo;
   elements.meloSpeakerGroup.hidden = !isMelo;
   elements.modelNote.hidden = !isMelo;
-  elements.voiceLabel.textContent = isMelo ? 'Voice Profile (not used)' : 'Voice Profile';
-  if (isMelo) {
-    elements.voicePath.textContent = 'MeloTTS uses the selected built-in speaker';
+  updateVoiceProfile();
+}
+
+function updateVoiceProfile() {
+  const isMelo = elements.ttsModelSelect.value === MELOTTS_MODEL;
+  const preset = currentPreset();
+  elements.voiceLabel.textContent = isMelo || preset ? 'Voice Profile (not used)' : 'Voice Profile';
+  if (isMelo || preset) {
+    elements.voicePath.textContent = isMelo
+      ? 'MeloTTS uses the selected built-in speaker'
+      : 'VieNeu uses the selected preset voice';
     elements.voicePath.classList.remove('is-set');
   } else {
     elements.voicePath.textContent = state.voicePath || 'Choose a voice sample';
@@ -254,13 +326,16 @@ function populateMeloSpeakers() {
 
 function refreshControls() {
   const isMelo = elements.ttsModelSelect.value === MELOTTS_MODEL;
-  const valid = state.subtitlePath && (isMelo || state.voicePath) && state.outputPath;
+  const preset = currentPreset();
+  const voiceReady = preset ? state.presets.some(({ id }) => id === preset) : isMelo || state.voicePath;
+  const valid = state.subtitlePath && voiceReady && state.outputPath;
   const locked = isLocked();
   elements.createButton.disabled = locked || !valid;
   elements.retryButton.disabled = locked || !state.canRetry || !valid;
   elements.cancelButton.disabled = !state.busy;
   elements.subtitleInput.disabled = locked;
-  elements.voiceInput.disabled = locked || isMelo;
+  elements.voiceInput.disabled = locked || isMelo || Boolean(preset);
+  elements.voiceSelection.disabled = locked || state.loadingPresets;
   elements.outputInput.disabled = locked;
   elements.threadsSelect.disabled = locked;
   elements.ttsModelSelect.disabled = locked;
@@ -499,7 +574,7 @@ async function retryCue(cue) {
   try {
     releasePreview();
     await window.desktopAPI.retrySegment({
-      subtitlePath: state.subtitlePath, voicePath: state.voicePath,
+      subtitlePath: state.subtitlePath,
       outputPath: state.outputPath, position: cue.position, index: cue.id,
       validateContent: elements.validateCheckbox.checked, ...currentTtsConfig()
     });
@@ -519,7 +594,7 @@ async function saveProject() {
   render();
   try {
     await window.desktopAPI.saveProject({
-      subtitlePath: state.subtitlePath, voicePath: state.voicePath, outputPath: state.outputPath,
+      subtitlePath: state.subtitlePath, outputPath: state.outputPath,
       ...currentTtsConfig()
     });
   } catch (error) {
@@ -538,7 +613,7 @@ async function runValidation() {
   render();
   try {
     await window.desktopAPI.validateContent({
-      subtitlePath: state.subtitlePath, voicePath: state.voicePath, outputPath: state.outputPath,
+      subtitlePath: state.subtitlePath, outputPath: state.outputPath,
       ...currentTtsConfig()
     });
   } catch (error) {
@@ -569,7 +644,7 @@ async function runSynthesis(retry = false) {
   try {
     releasePreview();
     const result = await window.desktopAPI.startSynthesis({
-      subtitlePath: state.subtitlePath, voicePath: state.voicePath,
+      subtitlePath: state.subtitlePath,
       outputPath: state.outputPath, retry,
       workers: Number(elements.threadsSelect.value),
       validateContent: elements.validateCheckbox.checked, ...currentTtsConfig()
@@ -892,14 +967,14 @@ elements.statusFilter.addEventListener('change', () => {
 });
 
 function normalizeTheme(theme) {
-  return theme === LIGHT_THEME ? LIGHT_THEME : DARK_THEME;
+  return THEMES.has(theme) ? theme : 'dark';
 }
 
 function readThemePreference() {
   try {
     return normalizeTheme(localStorage.getItem(THEME_KEY));
   } catch (_error) {
-    return LIGHT_THEME;
+    return 'dark';
   }
 }
 
@@ -914,9 +989,9 @@ function saveThemePreference(theme) {
 function applyTheme(theme) {
   const normalizedTheme = normalizeTheme(theme);
   document.documentElement.dataset.theme = normalizedTheme;
-  const dark = normalizedTheme === DARK_THEME;
-  const actionLabel = dark ? 'Switch to light mode' : 'Switch to dark mode';
-  elements.themeToggle.innerHTML = dark ? SUN_SVG : MOON_SVG;
+  const { next, icon } = THEMES.get(normalizedTheme);
+  const actionLabel = `Switch to ${next} mode`;
+  elements.themeToggle.innerHTML = icon;
   elements.themeToggle.setAttribute('aria-label', actionLabel);
   elements.themeToggle.setAttribute('title', actionLabel);
 }
@@ -926,7 +1001,7 @@ function initTheme() {
 }
 
 elements.themeToggle.addEventListener('click', () => {
-  const next = document.documentElement.dataset.theme === DARK_THEME ? LIGHT_THEME : DARK_THEME;
+  const { next } = THEMES.get(document.documentElement.dataset.theme);
   applyTheme(next);
   saveThemePreference(next);
 });
@@ -940,11 +1015,12 @@ function initThreads() {
 }
 
 function initModelSelector() {
+  state.presetId = localStorage.getItem(PRESET_KEY) || '';
   const saved = localStorage.getItem(TTS_MODEL_KEY);
   elements.ttsModelSelect.value = saved === MELOTTS_MODEL ? MELOTTS_MODEL : DEFAULT_TTS_MODEL;
   if (!elements.meloLanguageSelect.value) elements.meloLanguageSelect.value = 'EN';
   if (!elements.meloSpeakerSelect.value) elements.meloSpeakerSelect.value = 'EN-US';
-  updateMeloSettings();
+  updateModelSettings();
 }
 
 elements.threadsSelect.addEventListener('change', () => {
@@ -954,10 +1030,20 @@ elements.threadsSelect.addEventListener('change', () => {
 elements.ttsModelSelect.addEventListener('change', () => {
   localStorage.setItem(TTS_MODEL_KEY, elements.ttsModelSelect.value);
   resetGeneratedAudioForModelChange();
-  updateMeloSettings();
+  updateModelSettings();
   refreshControls();
   const label = elements.ttsModelSelect.selectedOptions?.[0]?.textContent;
   appendLog(`TTS model: ${label || elements.ttsModelSelect.value}`);
+});
+
+elements.voiceSelection.addEventListener('change', () => {
+  if (isLocked() || state.loadingPresets) return;
+  state.presetId = elements.voiceSelection.value;
+  localStorage.setItem(PRESET_KEY, state.presetId);
+  resetGeneratedAudioForModelChange();
+  updateVoiceProfile();
+  render();
+  appendLog(`Voice selection: ${state.presetId || 'Custom Voice (Cloning)'}`);
 });
 
 elements.meloLanguageSelect.addEventListener('change', () => {

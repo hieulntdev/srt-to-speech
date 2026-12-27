@@ -111,6 +111,7 @@ def format_timestamp(seconds: float) -> str:
 class Engine(Protocol):
     def load_model(self) -> None: ...
     def clone_voice(self, reference_audio: Path) -> Any: ...
+    def preset_voice(self, voice_id: str) -> Any: ...
     def synthesize(self, text: str, voice: Any) -> bytes: ...
     def close(self) -> None: ...
 
@@ -139,12 +140,33 @@ def _speaker_name(engine: Engine, reference_path: Path) -> str:
     return str(value) if value else reference_path.name
 
 
-def _voice_status(selected_model: str) -> str:
-    return (
-        "Selecting MeloTTS speaker..."
-        if selected_model == MELOTTS_MODEL
-        else "Analyzing voice sample..."
-    )
+def _reference_path(
+    root: Path, reference: Path | None, model: str, preset_id: str | None
+) -> Path | None:
+    if preset_id is not None:
+        if model != DEFAULT_TTS_MODEL or not preset_id.strip():
+            raise TTSSelectionError("Select a valid VieNeu preset voice.")
+        return None
+    path = (reference or root / "voice_sample.mp3").resolve()
+    if needs_reference_audio(model) and not path.is_file():
+        raise FileNotFoundError(f"voice file not found: {path}")
+    return path
+
+
+def _prepare_voice(
+    engine: Engine, model: str, reference: Path | None, preset_id: str | None,
+    emit: Callable[..., None],
+) -> tuple[Any, str]:
+    emit("status", message="Loading TTS model...")
+    engine.load_model()
+    if preset_id is not None:
+        emit("status", message=f"Selecting VieNeu preset: {preset_id}")
+        return engine.preset_voice(preset_id), preset_id
+    assert reference is not None
+    emit("status", message=(
+        "Selecting MeloTTS speaker..." if model == MELOTTS_MODEL else "Analyzing voice sample..."
+    ))
+    return engine.clone_voice(reference), _speaker_name(engine, reference)
 
 
 class GenerationFailed(RuntimeError):
@@ -443,6 +465,7 @@ def regenerate_segment(
     asr_engine: ASREngine | None = None,
     validate_content: bool = True,
     tts_model: str = DEFAULT_TTS_MODEL,
+    preset_id: str | None = None,
     melo_language: str = "EN",
     melo_speaker: str | None = None,
 ) -> dict[str, object]:
@@ -457,11 +480,9 @@ def regenerate_segment(
     root = (app_dir or application_dir()).resolve()
     subtitle_path = (subtitle_path or root / "text_sample.srt").resolve()
     selected_model = normalize_model_name(tts_model)
-    reference_path = (reference_path or root / "voice_sample.mp3").resolve()
     if not subtitle_path.is_file():
         raise FileNotFoundError(f"subtitle file not found: {subtitle_path}")
-    if needs_reference_audio(selected_model) and not reference_path.is_file():
-        raise FileNotFoundError(f"voice file not found: {reference_path}")
+    reference_path = _reference_path(root, reference_path, selected_model, preset_id)
     if not isinstance(position, int) or isinstance(position, bool) or position < 0:
         raise ValueError("manual retry needs the subtitle position in the SRT file")
     if state_dir is None:
@@ -493,10 +514,9 @@ def regenerate_segment(
     )
     active_asr_engine = (asr_engine or WhisperASREngine()) if validate_content else None
     try:
-        emit("status", message="Loading TTS model...")
-        active_engine.load_model()
-        emit("status", message=_voice_status(selected_model))
-        voice = active_engine.clone_voice(reference_path)
+        voice, speaker_name = _prepare_voice(
+            active_engine, selected_model, reference_path, preset_id, emit
+        )
         filename = f"line_{subtitle.index}_{int(time.time() * 1000) + position}.wav"
         emit("segment_started", position=position, index=subtitle.index, manual=True)
         outcome = generate_segment(
@@ -568,7 +588,7 @@ def regenerate_segment(
             "start": subtitle.start,
             "end": subtitle.end,
             "content": subtitle.content,
-            "speaker_name": _speaker_name(active_engine, reference_path),
+            "speaker_name": speaker_name,
             "audio_filename": filename,
             "audio": {
                 "raw_duration": outcome.raw_duration,
@@ -610,6 +630,7 @@ def run(
     asr_engine: ASREngine | None = None,
     validate_content: bool = True,
     tts_model: str = DEFAULT_TTS_MODEL,
+    preset_id: str | None = None,
     melo_language: str = "EN",
     melo_speaker: str | None = None,
 ) -> Path:
@@ -625,14 +646,12 @@ def run(
     root = (app_dir or application_dir()).resolve()
     subtitle_path = (subtitle_path or root / "text_sample.srt").resolve()
     selected_model = normalize_model_name(tts_model)
-    reference_path = (reference_path or root / "voice_sample.mp3").resolve()
     destination = (destination or root / "output.zsp").resolve()
     state_dir = state_dir.resolve() if state_dir is not None else None
 
     if not subtitle_path.is_file():
         raise FileNotFoundError(f"subtitle file not found: {subtitle_path}")
-    if needs_reference_audio(selected_model) and not reference_path.is_file():
-        raise FileNotFoundError(f"voice file not found: {reference_path}")
+    reference_path = _reference_path(root, reference_path, selected_model, preset_id)
     destination.parent.mkdir(parents=True, exist_ok=True)
     state_audio_dir = _state_audio_dir(state_dir)
 
@@ -653,7 +672,7 @@ def run(
             print(message, flush=True)
 
     print("Vietnamese SRT Voice Generator\n")
-    print(f"Reference: {reference_path}")
+    print(f"Preset: {preset_id}" if preset_id is not None else f"Reference: {reference_path}")
     print(f"Subtitle:  {subtitle_path}\n")
     hardware.log_environment()
     active_engine, selected_model = _job_engine(
@@ -752,10 +771,9 @@ def run(
         # by the desktop host.
         error_dir = error_dir / f"melotts_{melo_language}_{melo_speaker or 'default'}"
     try:
-        emit("status", message="Loading TTS model...")
-        active_engine.load_model()
-        emit("status", message=_voice_status(selected_model))
-        voice = active_engine.clone_voice(reference_path)
+        voice, speaker_name = _prepare_voice(
+            active_engine, selected_model, reference_path, preset_id, emit
+        )
         subtitles = parse_srt(subtitle_path)
         total = len(subtitles)
         # Snapshot the user's selection for this session; a later change to the
@@ -964,7 +982,7 @@ def run(
                 "start": subtitle.start,
                 "end": subtitle.end,
                 "content": subtitle.content,
-                "speaker_name": _speaker_name(active_engine, reference_path),
+                "speaker_name": speaker_name,
                 "audio_filename": filename,
                 "audio": {
                     "raw_duration": outcome.raw_duration,
@@ -1446,6 +1464,7 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="SRT to ZSP synthesis worker")
     parser.add_argument("--subtitle", type=windows_path)
     parser.add_argument("--voice", type=windows_path)
+    parser.add_argument("--preset-id", help="VieNeu-TTS v3 Turbo preset voice ID")
     parser.add_argument("--output", type=windows_path)
     # Kept as text so validate_processor_count(), not argparse, decides what a
     # usable count is: a bad value falls back to the default with a message
@@ -1508,6 +1527,7 @@ def main(argv: list[str] | None = None) -> int:
                 event_callback=callback,
                 validate_content=args.validate_content,
                 tts_model=args.tts_model,
+                preset_id=args.preset_id,
                 melo_language=args.melo_language,
                 melo_speaker=args.melo_speaker,
             )
@@ -1539,7 +1559,7 @@ def main(argv: list[str] | None = None) -> int:
             max_workers=args.workers, asr_workers=args.asr_workers,
             event_callback=callback, state_dir=args.state_dir,
             validate_content=args.validate_content, tts_model=args.tts_model,
-            melo_language=args.melo_language, melo_speaker=args.melo_speaker)
+            preset_id=args.preset_id, melo_language=args.melo_language, melo_speaker=args.melo_speaker)
         return 0
     except FileNotFoundError as exc:
         message = str(exc)

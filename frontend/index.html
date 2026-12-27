@@ -14,7 +14,7 @@
         <path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/>
       </svg>
       <h1>srt-to-speech</h1>
-      <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Switch to dark mode"></button>
+      <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Switch to graphite mode"></button>
     </header>
 
     <section class="controls-region" aria-label="Input and speech settings">
@@ -93,6 +93,18 @@
           <select id="tts-model-select">
             <option value="vieneu" selected>VieNeu-TTS v3 Turbo</option>
             <option value="melotts">MeloTTS</option>
+          </select>
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M6 9l6 6 6-6"/>
+          </svg>
+        </div>
+      </div>
+
+      <div class="control-group" id="voice-selection-group" hidden>
+        <label for="voice-selection">Voice Selection</label>
+        <div class="select-box">
+          <select id="voice-selection">
+            <option value="" selected>Custom Voice (Cloning)</option>
           </select>
           <svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M6 9l6 6 6-6"/>
