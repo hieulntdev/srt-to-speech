@@ -142,6 +142,7 @@ when a directory or filename could contain user data.
 /build/{test,release}/.work/{ui,cargo,tauri.json}
 /build/release/.work/{resources,bundle.json,installer-nonsolid.nsi}
 /build/test/SrtToSpeech-test-*.exe
+/build/{test,release}/WebView2Loader.dll
 /build/release/SrtToSpeech-release-*.exe
 /build/release/srt-to-speech_*_x64-setup.exe
 /build/release/{backend,runtime,tools,nltk_data}
@@ -193,10 +194,10 @@ to build and launch the development app.
 Use `scripts/build.ps1 -BuildType release` only on explicit request or
 confirmation that development is complete. Check source and version policy,
 restore both engines with setup, and clear stale release output before building.
-Use the locked release profile, stage the required runtime resources and build
-the NSIS installer. Exclude debug artifacts, test data, test scripts and
+Use the locked release profile, stage the required runtime resources and skip
+installer packaging. Exclude debug artifacts, test data, test scripts and
 development resources. After validation, remove intermediates and retain the
-new EXE, its runtime directories and installer. Apply the final directory
+new EXE and its runtime directories. Apply the final directory
 cleanup in section 14. Only a separate Clean Source request includes these
 deliverables in cleanup.
 
@@ -221,7 +222,7 @@ requested together, retaining the new release deliverables.
 build/
   deps/      Shared CPython, virtual environments, downloads and NLTK data
   test/      Debug executable and temporary .work/ tree
-  release/   Release executable, runtime directories, NSIS installer and .work/
+  release/   Release executable, runtime directories and .work/
 ```
 
 Scripts create these directories as needed. Each `.work/` holds profile-local
@@ -234,14 +235,14 @@ all of these paths, including the whole `/build/` directory.
 Read the application version from `src-tauri/tauri.conf.json`. Set Tauri
 `mainBinaryName` to `SrtToSpeech-{build_type}-{version}` with lowercase
 `test` or `release`. Tauri adds the `.exe` extension. Preserve internal
-runtime names and the NSIS convention `srt-to-speech_{version}_x64-setup.exe`.
+runtime names.
 
 ## 16. Release Verification Checklist
 
 - Follow sections 4–8 and verify version consistency, lockfiles and tests.
 - Check exact EXE casing, Windows product version, x64 target, nonzero size
-  and SHA-256. Verify installer metadata, signatures and required notices.
-- Verify both engine imports, runtime directories and the installed app on
+  and SHA-256. Verify signatures and required notices.
+- Verify both engine imports, runtime directories and the app running directly on
   Windows. Confirm release resources exclude project tests and debug output.
 - Check that intermediates are gone and the new deliverables remain. Report
   paths, filenames, version, size, verification results and any limitations.

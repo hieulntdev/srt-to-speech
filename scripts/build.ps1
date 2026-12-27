@@ -35,14 +35,12 @@ $config = @{
     mainBinaryName = $name
     build = @{ frontendDist = "../build/$BuildType/.work/ui" }
 }
-$arguments = @('run','tauri','--','build','--config',"build/$BuildType/.work/tauri.json")
+$arguments = @('run','tauri','--','build','--no-bundle','--config',"build/$BuildType/.work/tauri.json")
 if ($BuildType -eq 'test') {
-    $arguments += @('--debug','--no-bundle')
+    $arguments += '--debug'
     $profile = 'debug'
 } else {
-    $template = Get-Archive 'installer.nsi' 'https://raw.githubusercontent.com/tauri-apps/tauri/tauri-cli-v2.13.1/crates/tauri-bundler/src/bundle/windows/nsis/installer.nsi' 'E313B8AF98F5359F0008AEFF78138E3B29E905537D79A30F4C709EACCECF4C10'
     Invoke-Checked $vie @('scripts/package_windows.py')
-    $config.bundle = Get-Content -LiteralPath "$work\bundle.json" -Raw -Encoding UTF8 | ConvertFrom-Json
     $profile = 'release'
 }
 $json = $config | ConvertTo-Json -Depth 10
@@ -54,14 +52,14 @@ if ($exe.Name -cne "$name.exe" -or $exe.Length -eq 0 -or $exe.VersionInfo.Produc
     throw "Unexpected binary metadata: $exe"
 }
 if ($BuildType -eq 'release') {
-    $installer = Get-Item -LiteralPath "$compiled\bundle\nsis\$($app.productName)_${version}_x64-setup.exe"
-    if (!$installer.Length -or $installer.VersionInfo.ProductVersion -cne $version) {
-        throw "Unexpected installer metadata: $installer"
-    }
     foreach ($folder in 'backend','runtime','tools','nltk_data') {
-        Move-Item -LiteralPath "$compiled\$folder" -Destination $output
+        Move-Item -LiteralPath "$work\resources\$folder" -Destination $output
     }
-    Move-Item -LiteralPath $installer.FullName -Destination $output
+}
+# Windows GNU links the WebView2 loader dynamically.
+$loader = Join-Path $compiled 'WebView2Loader.dll'
+if (Test-Path -LiteralPath $loader -PathType Leaf) {
+    Move-Item -LiteralPath $loader -Destination $output
 }
 Move-Item -LiteralPath $exe.FullName -Destination $output
 Invoke-Checked $basePython @('-B','-c','import shutil,sys; shutil.rmtree(sys.argv[1])',$work)

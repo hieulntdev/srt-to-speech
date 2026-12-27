@@ -1,6 +1,5 @@
-"""Stage relocatable CPython distributions and configure the NSIS bundle."""
+"""Stage and verify the Windows release runtimes and resources."""
 
-import json
 import os
 from pathlib import Path
 import shutil
@@ -55,24 +54,5 @@ def stage(resources: Path) -> None:
                        cwd=backend, env=env, check=True)
 
 
-def main() -> None:
-    # Solid NSIS compression buffers the entire uncompressed payload, which
-    # exceeds the 32-bit compiler's limit for the two Python distributions.
-    template = (DEPS / "installer.nsi").read_text(encoding="utf-8")
-    original = 'SetCompressor /SOLID "{{compression}}"'
-    if template.count(original) != 1:
-        raise ValueError("Unexpected NSIS compressor configuration")
-    template = template.replace(original, 'SetCompressor "{{compression}}"\n  SetDatablockOptimize off')
-    custom = BUILD / "installer-nonsolid.nsi"
-    custom.write_text(template, encoding="utf-8")
-    # Use a fresh resource tree to avoid stale wheels or generated files.
-    resources = BUILD / "resources"
-    stage(resources)
-    mapping = {str(path): path.name for path in resources.iterdir()}
-    config = BUILD / "bundle.json"
-    bundle = {"resources": mapping, "windows": {"nsis": {"template": str(custom)}}}
-    config.write_text(json.dumps(bundle), encoding="utf-8")
-
-
 if __name__ == "__main__":
-    main()
+    stage(BUILD / "resources")

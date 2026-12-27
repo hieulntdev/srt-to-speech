@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-27
+
+### Changed
+
+- Chạy ứng dụng trực tiếp từ thư mục `build/release/` trên Windows x64.
+  Sao chép cả thư mục để giữ `backend/`, `runtime/`, `tools/` và `nltk_data/`
+  cạnh EXE. Máy đích cần cài sẵn WebView2 Runtime.
+
+### Fixed
+
+- Giữ `WebView2Loader.dll` cạnh EXE khi build bằng Rust GNU trên Windows.
+
+### Removed
+
+- Bỏ bộ cài NSIS và bước tự tải WebView2 khi cài đặt.
+
 ## [1.1.0] - 2026-12-27
 
 ### Added
